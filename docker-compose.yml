@@ -1,15 +1,28 @@
 services:
   db:
     image: postgres:15
-    container_name: postgres
+    container_name: lms-postgres
     environment:
-      - POSTGRES_DB=postgres
-      - POSTGRES_USER=postgres
-      - POSTGRES_PASSWORD=postgres
+      POSTGRES_DB: ${DB_NAME:-postgres}
+      POSTGRES_USER: ${DB_USER:-postgres}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-postgres}
     ports:
-      - "5432:5432"
+      - "${DB_PORT:-5433}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
 
+  rabbitmq:
+      image: rabbitmq:3.13-management
+      container_name: lms-rabbitmq
+      environment:
+        RABBITMQ_DEFAULT_USER: lms
+        RABBITMQ_DEFAULT_PASS: lms
+      ports:
+        - "5672:5672"     
+        - "15672:15672"   
+      volumes:
+        - rabbitmq_data:/var/lib/rabbitmq
+
 volumes:
   postgres_data:
+  rabbitmq_data:
