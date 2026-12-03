@@ -1,28 +1,91 @@
 services:
-  db:
+  postgres:
     image: postgres:15
-    container_name: lms-postgres
+    restart: unless-stopped
     environment:
       POSTGRES_DB: ${DB_NAME:-postgres}
       POSTGRES_USER: ${DB_USER:-postgres}
       POSTGRES_PASSWORD: ${DB_PASSWORD:-postgres}
     ports:
-      - "${DB_PORT:-5433}:5432"
+      - "5433:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    networks:
+      - lms-network
 
   rabbitmq:
-      image: rabbitmq:3.13-management
-      container_name: lms-rabbitmq
-      environment:
-        RABBITMQ_DEFAULT_USER: lms
-        RABBITMQ_DEFAULT_PASS: lms
-      ports:
-        - "5672:5672"     
-        - "15672:15672"   
-      volumes:
-        - rabbitmq_data:/var/lib/rabbitmq
+    image: rabbitmq:3.13-management
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-lms}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-lms}
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    networks:
+      - lms-network
+
+  grpc-service:
+    build:
+      context: .
+      dockerfile: Dockerfile.grpc
+    restart: unless-stopped
+    environment:
+      RECOMMENDATION_PORT: 50051
+    ports:
+      - "50051:50051"
+    networks:
+      - lms-network
+
+  api-service:
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_USER: ${DB_USER:-postgres}
+      DB_PASSWORD: ${DB_PASSWORD:-postgres}
+      DB_NAME: ${DB_NAME:-postgres}
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:-lms}:${RABBITMQ_PASSWORD:-lms}@rabbitmq:5672/
+      EVENTS_EXCHANGE: ${EVENTS_EXCHANGE:-lms.events}
+      RECOMMENDATION_HOST: grpc-service
+      RECOMMENDATION_PORT: 50051
+    command: sh -c "alembic upgrade head && uvicorn backend.main:app --host 0.0.0.0 --port 8000"
+    ports:
+      - "8000:8000"
+    depends_on:
+      - postgres
+      - rabbitmq
+      - grpc-service
+    networks:
+      - lms-network
+
+  notification-service:
+    build:
+      context: .
+      dockerfile: Dockerfile.notification
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:-lms}:${RABBITMQ_PASSWORD:-lms}@rabbitmq:5672/
+      EVENTS_EXCHANGE: ${EVENTS_EXCHANGE:-lms.events}
+      NOTIFICATION_QUEUE: ${NOTIFICATION_QUEUE:-notifications}
+    command: uvicorn notification_service.main:app --host 0.0.0.0 --port 8001
+    ports:
+      - "8001:8001"
+    depends_on:
+      - rabbitmq
+    networks:
+      - lms-network
 
 volumes:
   postgres_data:
-  rabbitmq_data:
+
+networks:
+  lms-network:
+    driver: bridge

@@ -4,7 +4,7 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-RABBITMQ_URL = os.getenv("RABBITMQ_URL", "amqp://lms:lms@localhost:5672/")
+RABBITMQ_URL = os.getenv("RABBITMQ_URL", "amqp://lms:lms@rabbitmq:5672/")
 EVENTS_EXCHANGE = os.getenv("EVENTS_EXCHANGE", "lms.events")
 QUEUE_NAME = os.getenv("NOTIFICATION_QUEUE", "notifications")
 

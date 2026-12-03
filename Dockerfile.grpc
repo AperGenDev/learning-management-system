@@ -1,0 +1,17 @@
+FROM python:3.12-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1
+
+WORKDIR /app
+
+COPY recommendation_service/requirements.txt ./requirements.txt
+RUN pip install --no-cache-dir -r requirements.txt
+
+COPY recommendation_service ./recommendation_service
+COPY grpc_contracts ./grpc_contracts
+
+EXPOSE 50051
+
+CMD ["python", "-m", "recommendation_service.server"]

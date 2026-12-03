@@ -6,7 +6,7 @@ class Settings(BaseSettings):
     RABBITMQ_URL: str = "amqp://lms:lms@localhost:5672/"
     EVENTS_EXCHANGE: str = "lms.events"
 
-    DB_HOST: str = "localhost"
+    DB_HOST: str = "postgres"
     DB_PORT: int = 5433
     DB_USER: str = "postgres"
     DB_PASSWORD: str = "postgres"
@@ -16,7 +16,7 @@ class Settings(BaseSettings):
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
 
-    RECOMMENDATION_HOST: str = "localhost"
+    RECOMMENDATION_HOST: str = "grpc-service"
     RECOMMENDATION_PORT: int = 50051
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
