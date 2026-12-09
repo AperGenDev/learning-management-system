@@ -1,4 +1,3 @@
-"""Реестр WebSocket-подключений: какой пользователь через какие сокеты подключён."""
 import logging
 from collections import defaultdict
 
@@ -9,7 +8,6 @@ log = logging.getLogger("notify")
 
 class ConnectionManager:
     def __init__(self) -> None:
-        # Один пользователь может быть подключён с нескольких вкладок/клиентов.
         self._clients: dict[int, set[WebSocket]] = defaultdict(set)
 
     async def connect(self, user_id: int, websocket: WebSocket) -> None:
@@ -36,6 +34,6 @@ class ConnectionManager:
             try:
                 await websocket.send_json(payload)
                 delivered += 1
-            except Exception:  # клиент «отвалился», а disconnect ещё не сработал
+            except Exception:
                 self.disconnect(user_id, websocket)
         return delivered

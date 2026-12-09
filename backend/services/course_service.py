@@ -3,20 +3,20 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from backend import crud
+from backend.events import EventPublisher
 from backend.models import Course, Module, User
 from backend.schemas.course import CourseCreate, CourseUpdate
 from backend.schemas.module import ModuleCreate, ModuleUpdate
 
-from backend.config import setting
-from backend.events import EventPublisher
 
 class CourseService:
-    def __init__(self, db: Session):
+    def __init__(self, db: Session, publisher: EventPublisher | None = None):
         self.db = db
-        self.publisher = EventPublisher(
-            setting.RABBITMQ_URL,
-            setting.EVENTS_EXCHANGE
-        )
+        self.publisher = publisher
+
+    def _publish(self, event: str, recipients: list[int], **data) -> None:
+        if self.publisher is not None and recipients:
+            self.publisher.publish(event, recipients, **data)
 
 
     @staticmethod
@@ -61,12 +61,20 @@ class CourseService:
         fields = data.model_dump(exclude_unset=True)
         if "category_id" in fields:
             self._check_category(fields["category_id"])
-        return crud.update_course(self.db, course_id, **fields)
+        updated = crud.update_course(self.db, course_id, **fields)
+        self._publish(
+            "course.updated", crud.get_student_ids_of_course(self.db, course_id),
+            course_id=course_id, course_title=updated.title, changes=sorted(fields),
+        )
+        return updated
 
     def delete(self, course_id: int, user: User) -> None:
         course = self.get(course_id)
         self._check_owner(course, user)
+        students = crud.get_student_ids_of_course(self.db, course_id)  
+        title = course.title
         crud.delete_course(self.db, course_id)
+        self._publish("course.deleted", students, course_id=course_id, course_title=title)
 
     def can_edit(self, course: Course, user: User | None) -> bool:
         return user is not None and (course.author_id == user.id or self._is_admin(user))
@@ -85,14 +93,10 @@ class CourseService:
     def add_module(self, course_id: int, data: ModuleCreate, user: User) -> Module:
         course = self.get(course_id)
         self._check_owner(course, user)
-
         try:
             module = crud.create_module(
-                self.db,
-                course_id=course_id,
-                title=data.title,
-                order_num=data.order_num,
-                content=data.content,
+                self.db, course_id=course_id, title=data.title,
+                order_num=data.order_num, content=data.content,
             )
         except IntegrityError:
             self.db.rollback()
@@ -100,18 +104,11 @@ class CourseService:
                 status.HTTP_409_CONFLICT,
                 f"Module with order_num={data.order_num} already exists in this course",
             )
-
-        recipients = crud.get_student_ids_of_course(self.db, course_id)
-
-        self.publisher.publish(
-            event="module.added",
-            recipients=recipients,
-            course_id=course.id,
-            course_title=course.title,
-            module_id=module.id,
-            module_title=module.title,
+        self._publish(
+            "module.added", crud.get_student_ids_of_course(self.db, course_id),
+            course_id=course_id, course_title=course.title,
+            module_id=module.id, module_title=module.title,
         )
-
         return module
 
     def update_module(self, course_id: int, module_id: int, data: ModuleUpdate, user: User) -> Module:
@@ -139,6 +136,11 @@ class CourseService:
         enrollment = crud.enroll_student(self.db, student_id=student.id, course_id=course_id)
         if enrollment is None:
             raise HTTPException(status.HTTP_409_CONFLICT, "Already enrolled")
+        self._publish(
+            "student.enrolled", [course.author_id],
+            course_id=course_id, course_title=course.title,
+            student_id=student.id, student_name=student.full_name,
+        )
         return enrollment
 
     def is_enrolled(self, course_id: int, student: User | None) -> bool:
